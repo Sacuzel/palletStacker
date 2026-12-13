@@ -103,6 +103,7 @@ class DecoderConfig:
     max_open_pallets: int | None = 2
     enforce_blocking: bool = False
     guard_pass_through: bool = True
+    guard_access_sides: str = "long"
     ems_min_side_mm: float = 10.0
     random_seed: int = 0
     score_rel_eps: float = 1e-9
@@ -739,12 +740,10 @@ class _Run:
         """Pass-through guard (see emsLoader._is_reachable)."""
         tol = self.tol
 
-        # Side access: a box face flush with a pallet edge.
-        if (
-            x <= tol or y <= tol
-            or x + l >= state.length - tol
-            or y + w >= state.width - tol
-        ):
+        # Side access: a box face flush with an accessible pallet edge.
+        on_long_side = y <= tol or y + w >= state.width - tol
+        on_short_end = x <= tol or x + l >= state.length - tol
+        if on_long_side or (self.cfg.guard_access_sides == "all" and on_short_end):
             return True
 
         # Overhang over the footprint = solid in the drop path.

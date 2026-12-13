@@ -94,6 +94,7 @@ _EMS_LOADER_SETTINGS: dict[str, str] = {
     "max_open_pallets": "MAX_OPEN_PALLETS",
     "enforce_blocking": "ENFORCE_BLOCKING",
     "guard_pass_through": "GUARD_PASS_THROUGH",
+    "guard_access_sides": "GUARD_ACCESS_SIDES",
     "ems_min_side_mm": "EMS_MIN_SIDE_MM",
     "random_seed": "RANDOM_SEED",
     "score_rel_eps": "SCORE_REL_EPS",

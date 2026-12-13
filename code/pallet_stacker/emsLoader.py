@@ -131,6 +131,12 @@ ENFORCE_BLOCKING: bool = False
 # pallet edge, so the loader can slide it in from that side.
 GUARD_PASS_THROUGH: bool = True
 
+# Pallet edges that count as side access for the pass-through guard:
+#   "all"   any of the four edges
+#   "long"  only the long sides (y = 0 and y = width, the 1200 mm edges);
+#           the short ends face the truck or the neighbouring pallet
+GUARD_ACCESS_SIDES: str = "long"
+
 # --- Empty maximal spaces -------------------------------------------------------
 # EMSs thinner than this on any axis are discarded [mm]. Performance setting;
 # keep it below the smallest box dimension you expect.
@@ -143,6 +149,7 @@ WEIGHT_EPS_KG: float = 1e-6       # weight-limit tolerance [kg]
 
 _BIN_RULES = ("first_fit", "best_fit", "worst_fit", "all_bins")
 _STABILITY_RULES = ("full_base", "partial_base", "cog_polygon", "partial_base_polygon")
+_GUARD_ACCESS_SIDES = ("all", "long")
 
 class EmsLoaderError(RuntimeError):
     """Base exception raised by the EMS loader."""
@@ -560,12 +567,10 @@ def _is_reachable(
     """
     tol = settings.PLACEMENT_TOLERANCE_MM
 
-    # Side access: a box face flush with a pallet edge.
-    if (
-        x <= tol or y <= tol
-        or x + l >= state.length - tol
-        or y + w >= state.width - tol
-    ):
+    # Side access: a box face flush with an accessible pallet edge.
+    on_long_side = y <= tol or y + w >= state.width - tol
+    on_short_end = x <= tol or x + l >= state.length - tol
+    if on_long_side or (GUARD_ACCESS_SIDES == "all" and on_short_end):
         return True
 
     # Overhang: a solid that overlaps the footprint in XY and starts above the
@@ -822,6 +827,8 @@ def _validate_settings() -> None:
         raise EmsLoaderError("ORIENTATION_SELECTION_RULE must be within 1..5.")
     if STABILITY_CONSTRAINT not in _STABILITY_RULES:
         raise EmsLoaderError(f"STABILITY_CONSTRAINT must be one of {_STABILITY_RULES}.")
+    if GUARD_ACCESS_SIDES not in _GUARD_ACCESS_SIDES:
+        raise EmsLoaderError(f"GUARD_ACCESS_SIDES must be one of {_GUARD_ACCESS_SIDES}.")
 
     if not 0.0 < PARTIAL_BASE_SUPPORT_RATIO <= 1.0:
         raise EmsLoaderError("PARTIAL_BASE_SUPPORT_RATIO must be within (0, 1].")
