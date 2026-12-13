@@ -62,7 +62,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from math import isfinite
 
-from .emsDecoder import BoxSpec, Layout, PalletSpec
+from .. import settings
+from ..box import Box
+from ..pallet import Pallet
+from .emsDecoder import BoxSpec, Layout, PalletSpec, PlacedBox, make_box_specs
 from .geometry import Edge, axis_exit_distances, convex_hull, polygon_edges
 
 STABILITY_UNITS: tuple[str, ...] = ("load_tree", "box")
@@ -589,3 +592,80 @@ def _unit_ratio(
     rx = along_x * gx
     ry = along_y * gy
     return (rx if rx < ry else ry) / cog_height
+
+# ============================================================================
+# LOADER OUTPUT ADAPTER (used by loaderTester.py)
+# ============================================================================
+
+def layout_from_pallets(
+    pallets: Sequence[Pallet],
+    input_boxes: Sequence[Box],
+) -> tuple[Layout, tuple[BoxSpec, ...], PalletSpec]:
+    """Convert the finished output of any loader into evaluator input.
+
+    Placement order is the arrival order in the input: each box's position in
+    ``input_boxes`` (matched by box_id). ``Pallet.boxes`` order is not used,
+    because a loader may register its boxes in any order (the optimizer uses
+    add_prevalidated_boxes). Boxes whose id is not in the input follow the
+    known ones, in pallet order.
+
+    Only placed boxes get a BoxSpec (index = position in the placement
+    order), so leaving boxes out does not fail evaluate()'s geometry check;
+    the caller counts missing boxes itself. Boxes registered on a pallet
+    without a placement are skipped (layoutAnalyzer reports them).
+    """
+    arrival: dict[str, int] = {}
+    for index, box in enumerate(input_boxes):
+        arrival.setdefault(box.box_id, index)
+    unknown = len(input_boxes)
+
+    entries: list[tuple[int, int, int, Box]] = []
+    for pallet_index, pallet in enumerate(pallets):
+        for position, box in enumerate(pallet.boxes):
+            if box.is_placed:
+                rank = arrival.get(box.box_id, unknown)
+                entries.append((rank, pallet_index, position, box))
+    entries.sort(key=lambda entry: entry[:3])
+
+    placements: list[PlacedBox] = []
+    for box_index, (_, pallet_index, _, box) in enumerate(entries):
+        lo, hi = box.bounds()
+        placements.append(
+            PlacedBox(
+                box_index=box_index,
+                pallet_index=pallet_index,
+                orientation=box.orientation,
+                x=lo.x,
+                y=lo.y,
+                z=lo.z,
+                l=hi.x - lo.x,
+                w=hi.y - lo.y,
+                h=hi.z - lo.z,
+            )
+        )
+    box_specs = make_box_specs(box for *_, box in entries)
+    layout = Layout(placements=tuple(placements), pallet_count=len(pallets))
+    return layout, box_specs, _pallet_spec(pallets)
+
+
+def _pallet_spec(pallets: Sequence[Pallet]) -> PalletSpec:
+    """Loading envelope shared by all pallets; settings.py when there are none."""
+    if not pallets:
+        return PalletSpec(
+            length_mm=settings.PALLET_LENGTH_MM,
+            width_mm=settings.PALLET_WIDTH_MM,
+            max_height_mm=settings.PALLET_MAX_HEIGHT_MM,
+            max_load_kg=settings.PALLET_MAX_LOAD_KG,
+        )
+    specs = {
+        PalletSpec(
+            length_mm=p.length_mm,
+            width_mm=p.width_mm,
+            max_height_mm=p.max_height_mm,
+            max_load_kg=p.max_load_kg,
+        )
+        for p in pallets
+    }
+    if len(specs) != 1:
+        raise EvaluatorError("All pallets of one layout must have the same dimensions.")
+    return specs.pop()

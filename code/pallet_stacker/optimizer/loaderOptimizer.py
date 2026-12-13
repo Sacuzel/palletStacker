@@ -612,6 +612,15 @@ def _base_config_from_ems_loader() -> DecoderConfig:
     return config
 
 
+def default_eval_params() -> EvalParams:
+    """Evaluator inputs exactly as load_boxes() builds them.
+
+    Used by loaderTester.py, so the tester judges layouts by the optimizer's
+    own objective, stability check and tolerances.
+    """
+    return _eval_params(_base_config_from_ems_loader())
+
+
 def _eval_params(base_config: DecoderConfig) -> EvalParams:
     params = EvalParams(
         gravity_m_s2=opt.GRAVITY_M_S2,
